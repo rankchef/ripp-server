@@ -127,3 +127,19 @@ mvn compile exec:java -Dexec.mainClass=mk.ripp.Main
 ```
 
 Or run `mk.ripp.Main` from the IDE. The process serves HTTP and the WebSocket on port 7070 and creates `data/ripp.db` on startup.
+
+## Publish to the web catalogue
+
+Start the web catalogue backend in `ripp-web/ripp-web-backend` with this tracker configured. Use the same tracker ID and signing key in both services. Set the following variables before starting the tracker. The signing key below is a local placeholder.
+
+```powershell
+$env:RIPP_CATALOGUE_URL = 'http://localhost:7080'
+$env:RIPP_CATALOGUE_TRACKER_ID = 'local-tracker'
+$env:RIPP_CATALOGUE_SIGNING_KEY = 'replace-with-a-random-webhook-signing-key'
+```
+
+On the web backend, set `RIPP_WEB_TRACKER_ID` and `RIPP_WEB_TRACKER_SIGNING_KEY` to the matching values and `RIPP_WEB_TRACKER_BASE_URL` to the tracker's URL (for example, `http://localhost:7070`). Use HTTPS and a randomly generated secret for deployments outside your local machine. Leave all three `RIPP_CATALOGUE_*` variables unset to run the tracker without catalogue delivery.
+
+The tracker registers at startup and sends saved rip metadata in batches from SQLite. Newly published rips are picked up by the same background worker. The tracker keeps accepting new rips during a catalogue outage. The worker retries transient errors with exponential backoff and honors the catalogue's `Retry-After` delay. After recovery or a tracker restart, it replays earlier rows. The catalogue accepts duplicate deliveries. If the catalogue reports that the tracker is unregistered, the worker registers again and starts the replay from the beginning.
+
+The tracker logs oversized, invalid, and conflicting events by rip ID and continues with later registrations. After correcting the underlying issue, restart the tracker to replay the affected rows. Seeder availability still comes from the tracker's existing endpoint.

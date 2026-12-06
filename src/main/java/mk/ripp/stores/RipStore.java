@@ -109,6 +109,25 @@ public final class RipStore implements AutoCloseable {
         }
     }
 
+    public synchronized List<Registration> registrationsAfter(long rowId, int limit) {
+        String sql = "SELECT rowid, id FROM rips WHERE rowid > ? ORDER BY rowid LIMIT ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, rowId);
+            statement.setInt(2, limit);
+            try (ResultSet rows = statement.executeQuery()) {
+                List<Registration> registrations = new ArrayList<>();
+                while (rows.next()) {
+                    registrations.add(new Registration(rows.getLong(1), UUID.fromString(rows.getString(2))));
+                }
+                return registrations;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not read registered rips", e);
+        }
+    }
+
+    public record Registration(long rowId, UUID ripId) {}
+
     @Override
     public synchronized void close() {
         try {
