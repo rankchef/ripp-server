@@ -1,7 +1,6 @@
 package mk.ripp.controller;
 
 import io.javalin.http.NotFoundResponse;
-import mk.ripp.model.RipMetadata;
 import mk.ripp.model.SeederId;
 import mk.ripp.stores.RipStore;
 import io.javalin.http.BadRequestResponse;
@@ -28,9 +27,8 @@ public class RipController {
         int chunkSize = chunkSize(body.chunkSize());
         long fileSize = fileSize(body.fileSize());
         List<byte[]> hashes = hashes(body.chunkHashes(), fileSize, chunkSize);
-        RipMetadata rip = new RipMetadata(UUID.randomUUID(), fileName, fileSize, chunkSize, hashes);
-        rips.insert(rip);
-        ctx.status(201).json(rip);
+        var publication = rips.publish(fileName, fileSize, chunkSize, hashes);
+        ctx.status(publication.created() ? 201 : 200).json(publication.rip());
     }
 
     public void list(Context ctx) {

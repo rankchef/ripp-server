@@ -12,7 +12,13 @@ import java.util.UUID;
 
 public class Main {
     public static void main(String[] args) {
-        var catalogueSettings = CatalogueSettings.fromEnvironment(System.getenv());
+        var env = System.getenv();
+        var catalogueSettings = CatalogueSettings.fromEnvironment(env);
+        int port = Integer.parseInt(env.getOrDefault("RIPP_TRACKER_PORT", "7070"));
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("RIPP_TRACKER_PORT must be between 1 and 65535");
+        }
+        String bindHost = env.get("RIPP_TRACKER_BIND_HOST");
         RipStore rips = new RipStore(Path.of("data", "ripp.db"));
         SeedStore seeds = new SeedStore();
         RipController ripController = new RipController(rips, seeds);
@@ -20,7 +26,7 @@ public class Main {
         CataloguePublisher catalogue = catalogueSettings.map(settings -> new CataloguePublisher(settings, rips))
                 .orElse(null);
 
-        Javalin.create(config -> {
+        var app = Javalin.create(config -> {
             config.routes.post("/rips/create", ripController::create);
             config.routes.get("/rips", ripController::list);
             config.routes.get("/rips/{id}", ripController::get);
@@ -38,6 +44,11 @@ public class Main {
                 rips.close();
             });
             config.validation.register(UUID.class, UUID::fromString);
-        }).start(7070);
+        });
+        if (bindHost == null || bindHost.isBlank()) {
+            app.start(port);
+        } else {
+            app.start(bindHost.strip(), port);
+        }
     }
 }

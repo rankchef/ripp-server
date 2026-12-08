@@ -14,7 +14,9 @@ Only a peer that has the entire file announces. The announce is a list of rip id
 
 ## HTTP
 
-`POST /rips/create` stores a rip and returns `201` with the generated id. The body is JSON. Each hash is Base64 and must be 32 bytes. The number of hashes must equal the number of chunks (`fileSize / chunkSize`, rounded up; an empty file has zero hashes). `fileName` is required, trimmed, and at most 255 characters. `chunkSize` must be positive.
+`POST /rips/create` returns `201` when it stores a new rip. If a rip already has the same file size, chunk size, and ordered chunk hashes, the tracker returns `200` with the earliest matching rip's ID and filename. Existing rip IDs remain usable, and multiple peers can announce the same rip ID.
+
+The body is JSON. Each hash is Base64 and must be 32 bytes. The number of hashes must equal the number of chunks (`fileSize / chunkSize`, rounded up; an empty file has zero hashes). `fileName` is required, trimmed, and at most 255 characters. `chunkSize` must be positive.
 
 ```json
 {

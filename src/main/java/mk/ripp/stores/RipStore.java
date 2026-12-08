@@ -39,24 +39,60 @@ public final class RipStore implements AutoCloseable {
                 statement.execute("PRAGMA journal_mode=WAL");
                 statement.execute("PRAGMA busy_timeout=5000");
                 statement.execute(CREATE_TABLE);
+                statement.execute("CREATE INDEX IF NOT EXISTS rips_size_chunk ON rips(file_size, chunk_size)");
             }
         } catch (Exception e) {
             throw new IllegalStateException("Could not open rip database " + dbFile, e);
         }
     }
 
-    public synchronized void insert(RipMetadata rip) {
-        byte[] hashes = pack(rip.chunkHashes());
-        String sql = "INSERT INTO rips (id, file_name, file_size, chunk_size, chunk_hashes) VALUES (?, ?, ?, ?, ?)";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+    public synchronized Publication publish(String fileName, long fileSize, int chunkSize, List<byte[]> chunkHashes) {
+        byte[] hashes = pack(chunkHashes);
+        var rip = new RipMetadata(UUID.randomUUID(), fileName, fileSize, chunkSize, chunkHashes);
+        // Match and insert in a single SQLite write so concurrent publications reuse the same rip.
+        String insert = """
+                INSERT INTO rips (id, file_name, file_size, chunk_size, chunk_hashes)
+                SELECT ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM rips WHERE file_size = ? AND chunk_size = ? AND chunk_hashes = ?
+                )
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(insert)) {
             statement.setString(1, rip.id().toString());
-            statement.setString(2, rip.fileName());
-            statement.setLong(3, rip.fileSize());
-            statement.setInt(4, rip.chunkSize());
+            statement.setString(2, fileName);
+            statement.setLong(3, fileSize);
+            statement.setInt(4, chunkSize);
             statement.setBytes(5, hashes);
-            statement.executeUpdate();
+            statement.setLong(6, fileSize);
+            statement.setInt(7, chunkSize);
+            statement.setBytes(8, hashes);
+            if (statement.executeUpdate() == 1) {
+                return new Publication(rip, true);
+            }
+            return new Publication(findExisting(fileSize, chunkSize, chunkHashes, hashes), false);
         } catch (SQLException e) {
-            throw new IllegalStateException("Could not insert rip " + rip.id(), e);
+            throw new IllegalStateException("Could not publish rip " + fileName, e);
+        }
+    }
+
+    private RipMetadata findExisting(long fileSize, int chunkSize, List<byte[]> chunkHashes, byte[] packed)
+            throws SQLException {
+        String sql = """
+                SELECT id, file_name FROM rips
+                WHERE file_size = ? AND chunk_size = ? AND chunk_hashes = ?
+                ORDER BY rowid LIMIT 1
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, fileSize);
+            statement.setInt(2, chunkSize);
+            statement.setBytes(3, packed);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (rows.next()) {
+                    return new RipMetadata(UUID.fromString(rows.getString("id")), rows.getString("file_name"),
+                            fileSize, chunkSize, chunkHashes);
+                }
+                throw new SQLException("Matching rip was missing after publication");
+            }
         }
     }
 
@@ -127,6 +163,7 @@ public final class RipStore implements AutoCloseable {
     }
 
     public record Registration(long rowId, UUID ripId) {}
+    public record Publication(RipMetadata rip, boolean created) {}
 
     @Override
     public synchronized void close() {
