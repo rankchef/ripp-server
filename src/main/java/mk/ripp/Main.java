@@ -3,6 +3,7 @@ package mk.ripp;
 import io.javalin.Javalin;
 import mk.ripp.catalogue.CataloguePublisher;
 import mk.ripp.catalogue.CatalogueSettings;
+import mk.ripp.config.DemoEnvironment;
 import mk.ripp.controller.RipController;
 import mk.ripp.stores.RipStore;
 import mk.ripp.stores.SeedStore;
@@ -12,7 +13,7 @@ import java.util.UUID;
 
 public class Main {
     public static void main(String[] args) {
-        var env = System.getenv();
+        var env = DemoEnvironment.load();
         var catalogueSettings = CatalogueSettings.fromEnvironment(env);
         int port = Integer.parseInt(env.getOrDefault("RIPP_TRACKER_PORT", "7070"));
         if (port < 1 || port > 65535) {
