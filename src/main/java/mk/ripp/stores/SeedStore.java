@@ -37,6 +37,13 @@ public final class SeedStore {
         }
     }
 
+    public synchronized Map<UUID, Integer> counts() {
+        expire();
+        Map<UUID, Integer> counts = new HashMap<>();
+        byRip.forEach((rip, peers) -> counts.put(rip, peers.size()));
+        return counts;
+    }
+
     public synchronized List<SeederId> seeders(UUID ripId) {
         expire();
         Set<SeederId> ids = byRip.get(ripId);

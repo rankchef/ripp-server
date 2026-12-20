@@ -1,7 +1,7 @@
 package mk.ripp;
 
 import io.javalin.Javalin;
-import mk.ripp.catalogue.CataloguePublisher;
+import mk.ripp.catalogue.TrackerRegistration;
 import mk.ripp.catalogue.CatalogueSettings;
 import mk.ripp.config.DemoEnvironment;
 import mk.ripp.controller.RipController;
@@ -24,12 +24,16 @@ public class Main {
         SeedStore seeds = new SeedStore();
         RipController ripController = new RipController(rips, seeds);
         TrackerSocket trackerSocket = new TrackerSocket(rips, seeds);
-        CataloguePublisher catalogue = catalogueSettings.map(settings -> new CataloguePublisher(settings, rips))
+        TrackerRegistration catalogue = catalogueSettings.map(TrackerRegistration::new)
                 .orElse(null);
 
         var app = Javalin.create(config -> {
+            if (catalogue != null) {
+                config.routes.get("/api/registration/proof", catalogue::proof);
+            }
             config.routes.post("/rips/create", ripController::create);
             config.routes.get("/rips", ripController::list);
+            config.routes.get("/rips/search", ripController::search);
             config.routes.get("/rips/{id}", ripController::get);
             config.routes.get("/rips/{id}/seeders", ripController::seeders);
             config.routes.ws("/ws", trackerSocket::configure);

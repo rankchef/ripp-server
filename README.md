@@ -14,13 +14,16 @@ Only a peer that has the entire file announces. The announce is a list of rip id
 
 ## HTTP
 
-`POST /rips/create` returns `201` when it stores a new rip. If a rip already has the same file size, chunk size, and ordered chunk hashes, the tracker returns `200` with the earliest matching rip's ID and filename. Existing rip IDs remain usable, and multiple peers can announce the same rip ID.
+`POST /rips/create` creates a separate rip and returns `201` with a fresh UUID for every successful request, including repeated submissions of identical metadata. Each ID has its own seeder count. Peers can still announce an existing ID to seed that rip together.
 
 The body is JSON. Each hash is Base64 and must be 32 bytes. The number of hashes must equal the number of chunks (`fileSize / chunkSize`, rounded up; an empty file has zero hashes). `fileName` is required, trimmed, and at most 255 characters. `chunkSize` must be positive.
+
+An optional `ripName` gives the rip a catalogue title. It is trimmed and can contain up to 120 Unicode characters on one line. Blank names are treated as absent. Downloads use `fileName`.
 
 ```json
 {
   "fileName": "movie.mp4",
+  "ripName": "Community screening",
   "fileSize": 1048576,
   "chunkSize": 524288,
   "chunkHashes": [
@@ -29,6 +32,8 @@ The body is JSON. Each hash is Base64 and must be 32 bytes. The number of hashes
   ]
 }
 ```
+
+`GET /rips/search?q=...` matches terms in the rip name and filename or looks up an exact UUID. Search summaries include `ripName` when present and keep the filename in `fileName`.
 
 `GET /rips` returns the ten most recently created rips, newest first, without the chunk hashes:
 
@@ -130,18 +135,15 @@ mvn compile exec:java -Dexec.mainClass=mk.ripp.Main
 
 Or run `mk.ripp.Main` from the IDE. The process serves HTTP and the WebSocket on port 7070 and creates `data/ripp.db` on startup.
 
-## Publish to the web catalogue
+## Register with a catalogue
 
-Start the web catalogue backend in `ripp-web/ripp-web-backend` with this tracker configured. Use the same tracker ID and signing key in both services. Set the following variables before starting the tracker. The signing key below is a local placeholder.
+Set both variables before startup or leave both unset to operate independently.
 
-```powershell
-$env:RIPP_CATALOGUE_URL = 'http://localhost:7080'
-$env:RIPP_CATALOGUE_TRACKER_ID = 'local-tracker'
-$env:RIPP_CATALOGUE_SIGNING_KEY = 'replace-with-a-random-webhook-signing-key'
-```
+~~~dotenv
+RIPP_CATALOGUE_URL=https://catalogue.example.org/
+RIPP_TRACKER_PUBLIC_BASE_URL=https://tracker.example.org/
+~~~
 
-On the web backend, set `RIPP_WEB_TRACKER_ID` and `RIPP_WEB_TRACKER_SIGNING_KEY` to the matching values and `RIPP_WEB_TRACKER_BASE_URL` to the tracker's URL (for example, `http://localhost:7070`). Use HTTPS and a randomly generated secret for deployments outside your local machine. Leave all three `RIPP_CATALOGUE_*` variables unset to run the tracker without catalogue delivery.
+Expose the tracker through HTTPS with WebSocket upgrades. On startup and every 60 seconds the tracker posts its address and a random value to `/api/tracker/register`. The catalogue retrieves the value from `/api/registration/proof` during registration. Keep that route uncached. The catalogue assigns a stable ID per address. A catalogue outage does not interrupt publishing or transfers.
 
-The tracker registers at startup and sends saved rip metadata in batches from SQLite. Newly published rips are picked up by the same background worker. The tracker keeps accepting new rips during a catalogue outage. The worker retries transient errors with exponential backoff and honors the catalogue's `Retry-After` delay. After recovery or a tracker restart, it replays earlier rows. The catalogue accepts duplicate deliveries. If the catalogue reports that the tracker is unregistered, the worker registers again and starts the replay from the beginning.
-
-The tracker logs oversized, invalid, and conflicting events by rip ID and continues with later registrations. After correcting the underlying issue, restart the tracker to replay the affected rows. Seeder availability still comes from the tracker's existing endpoint.
+`GET /rips/search?q=ubuntu+24` returns up to 25 summaries ordered by live seeder count, filename and rip ID. All words must match in any order. An exact UUID selects one rip. The tracker never pushes its inventory to the web service. See the web repository's demo guide for local HTTP setup.
