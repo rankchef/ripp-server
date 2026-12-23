@@ -9,6 +9,8 @@ import mk.ripp.stores.SeedStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -35,6 +37,7 @@ public class TrackerSocket {
             try {
                 SeederId id = ctx.attribute(SEEDER_ID);
                 switch (ctx.messageAsClass(ClientMessage.class)) {
+                    case Swarm swarm -> swarm(ctx, id, swarm);
                     case Announce announce -> announce(ctx, id, announce);
                     case Offer offer -> offer(ctx, id, offer);
                     case Answer answer -> answer(ctx, id, answer);
@@ -72,7 +75,30 @@ public class TrackerSocket {
             ctx.send(Map.of("type", "error", "message", "Rip not found: " + missing));
             return;
         }
-        seeds.announce(id, announce.rips());
+        synchronized (seeds) {
+            if (connected(id, ctx)) seeds.announce(id, announce.rips());
+        }
+    }
+
+    private void swarm(WsContext ctx, SeederId id, Swarm swarm) {
+        var complete = new HashSet<>(List.copyOf(swarm.complete()));
+        var partial = new HashSet<>(List.copyOf(swarm.partial()));
+        if (!Collections.disjoint(complete, partial)) {
+            ctx.send(Map.of("type", "error", "message", "Conflicting peer roles"));
+            return;
+        }
+        var accepted = new HashSet<>(complete);
+        accepted.addAll(partial);
+        var missing = accepted.stream().filter(rip -> rips.find(rip).isEmpty()).toList();
+        accepted.removeAll(missing);
+        complete.retainAll(accepted);
+        partial.retainAll(accepted);
+        synchronized (seeds) {
+            if (!connected(id, ctx)) return;
+            seeds.swarm(id, complete, partial);
+        }
+        ctx.send(Map.of("type", "announceResult", "peerId", id.value(),
+                "accepted", accepted, "missing", missing));
     }
 
     private void offer(WsContext ctx, SeederId id, Offer offer) {
@@ -91,7 +117,7 @@ public class TrackerSocket {
             ctx.send(Map.of("type", "error", "message", "Rip not found: " + offer.ripId()));
             return;
         }
-        boolean seeding = seeds.seeders(offer.ripId()).contains(new SeederId(offer.to()));
+        boolean seeding = seeds.available(offer.ripId(), new SeederId(offer.to()));
         if (!seeding) {
             ctx.send(Map.of("type", "error", "message", "Seeder is not available"));
             return;

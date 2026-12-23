@@ -36,6 +36,7 @@ public class Main {
             config.routes.get("/rips/search", ripController::search);
             config.routes.get("/rips/{id}", ripController::get);
             config.routes.get("/rips/{id}/seeders", ripController::seeders);
+            config.routes.get("/rips/{id}/peers", ripController::peers);
             config.routes.ws("/ws", trackerSocket::configure);
             config.events.serverStarted(() -> {
                 if (catalogue != null) {
