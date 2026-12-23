@@ -80,13 +80,13 @@ public class RipController {
 
     public void peers(Context ctx) {
         UUID id = ctx.pathParamAsClass("id", UUID.class).get();
-        if (rips.find(id).isEmpty()) throw new NotFoundResponse("Rip not found: " + id);
+        if (!rips.contains(id)) throw new NotFoundResponse("Rip not found: " + id);
         ctx.json(seeds.peers(id));
     }
 
     public void seeders(Context ctx) {
         UUID id = ctx.pathParamAsClass("id", UUID.class).get();
-        if (rips.find(id).isEmpty()) {
+        if (!rips.contains(id)) {
             throw new NotFoundResponse("Rip not found: " + id);
         }
         ctx.json(seeds.seeders(id).stream().map(SeederId::value).toList());

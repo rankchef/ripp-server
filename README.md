@@ -8,9 +8,9 @@ The server listens on port **7070**. Rip metadata is stored in SQLite at `data/r
 
 A **rip** is the description of one file: its name, size, chunk size, and one SHA-256 hash per chunk. Creating a rip returns an id. Peers who already have the whole file announce that id. Peers who want the file look the rip up, then ask who can seed it.
 
-A **seeder id** is assigned by the server when a WebSocket opens. It identifies that connection. The server does not send the id to the peer who owns it. Other peers learn it from `GET /rips/{id}/seeders`, and signaling messages carry it in `from` when the tracker forwards them.
+A **seeder id** is assigned by the server when a WebSocket opens. It identifies that connection. The server returns the id to upgraded peers in the swarm acknowledgement. Other peers learn it from `GET /rips/{id}/seeders`, and signaling messages carry it in `from` when the tracker forwards them.
 
-Only a peer that has the entire file announces. The announce is a list of rip ids, not a list of chunks.
+Legacy announcements list complete files. Upgraded clients also announce partial files, keeping detailed chunk availability on the WebRTC channels.
 
 ## HTTP
 
@@ -49,17 +49,23 @@ An optional `ripName` gives the rip a catalogue title. It is trimmed and can con
 ]
 ```
 
-`GET /rips/{id}/seeders` returns the ids of peers who have announced that rip and are still connected. An unknown rip is `404`. A path that is not a UUID is `400`. A rip with nobody seeding it is `200` and `[]`.
+`GET /rips/{id}/seeders` returns only connected, unexpired sources of the entire file. Search uses this same definition for `seederCount`. An unknown rip is `404`. A path that is not a UUID is `400`. A rip with nobody seeding it is `200` and `[]`.
 
 ```json
 ["9b1c2d3e-4f56-4789-a012-3456789abcde"]
+```
+
+`GET /rips/{id}/peers` returns complete and partial sources. Version 1 uses the original WebRTC format. Version 2 also supports the `ripp/2` data channel protocol. A known rip may have partial peers even with zero seeders.
+
+```json
+[{"id":"9b1c2d3e-4f56-4789-a012-3456789abcde","complete":false,"version":2}]
 ```
 
 ## WebSocket
 
 Connect to `ws://<host>:7070/ws`. The server assigns a seeder id, stores the socket under that id, and starts pinging so idle connections are not dropped by routers.
 
-Every client message is JSON with a `type` field: `announce`, `offer`, or `answer`. A body that is not one of those, or that fails to parse, gets:
+Every client message is JSON with a `type` field: `announce`, `swarm`, `offer`, or `answer`. A body that is not one of those, or that fails to parse, gets:
 
 ```json
 {"type":"error","message":"Malformed message"}
@@ -81,9 +87,21 @@ A peer sends the full set of rips it can seed. Sending again replaces the previo
 
 An announcement lasts **one hour** unless the peer announces again or disconnects. After the hour, `GET /rips/{id}/seeders` no longer includes that peer. The server does not retry or queue announcements.
 
+### Swarm
+
+Send the entire current set for this socket. Each ID can appear in only one role. The tracker rejects conflicting roles, omits unknown rips and replaces the previous snapshot with the accepted entries. Send empty lists to withdraw all entries. The same one-hour expiry and disconnect cleanup apply to both roles.
+
+```json
+{"type":"swarm","complete":[],"partial":["3f2a7c2e-4b19-4d5a-9c1e-0a6b8d44e211"]}
+```
+
+```json
+{"type":"announceResult","peerId":"9b1c2d3e-4f56-4789-a012-3456789abcde","accepted":["3f2a7c2e-4b19-4d5a-9c1e-0a6b8d44e211"],"missing":[]}
+```
+
 ### Offer
 
-The peer that wants the file is the offerer. It creates a WebRTC peer connection and a data channel, gathers candidates, and sends the resulting SDP. `to` is a seeder id from `GET /rips/{id}/seeders`.
+The peer that wants the file is the offerer. It creates a WebRTC peer connection and a data channel, gathers candidates, and sends the resulting SDP. `to` identifies a peer from `/peers` or `/seeders`.
 
 ```json
 {
@@ -94,7 +112,7 @@ The peer that wants the file is the offerer. It creates a WebRTC peer connection
 }
 ```
 
-The tracker checks that the rip exists, that `to` is a live seeder of that rip, and that the sender is not addressing itself. It then writes this to the seeder's socket. `from` is the sender's seeder id. The original `to` is left off because the seeder is the recipient.
+The tracker checks that the rip exists, that `to` is a live complete or partial source of that rip, and that the sender is not addressing itself. It then writes this to the seeder's socket. `from` is the sender's seeder id. The original `to` is left off because the seeder is the recipient.
 
 ```json
 {

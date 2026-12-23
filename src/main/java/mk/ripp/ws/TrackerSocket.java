@@ -64,7 +64,7 @@ public class TrackerSocket {
         }
         List<UUID> missing = new ArrayList<>();
         for (UUID ripId : announce.rips()) {
-            if (ripId == null || rips.find(ripId).isEmpty()) {
+            if (ripId == null || !rips.contains(ripId)) {
                 missing.add(ripId);
             }
         }
@@ -89,7 +89,7 @@ public class TrackerSocket {
         }
         var accepted = new HashSet<>(complete);
         accepted.addAll(partial);
-        var missing = accepted.stream().filter(rip -> rips.find(rip).isEmpty()).toList();
+        var missing = accepted.stream().filter(rip -> !rips.contains(rip)).toList();
         accepted.removeAll(missing);
         complete.retainAll(accepted);
         partial.retainAll(accepted);
@@ -113,7 +113,7 @@ public class TrackerSocket {
             ctx.send(Map.of("type", "error", "message", "Cannot offer a connection to yourself"));
             return;
         }
-        if (rips.find(offer.ripId()).isEmpty()) {
+        if (!rips.contains(offer.ripId())) {
             ctx.send(Map.of("type", "error", "message", "Rip not found: " + offer.ripId()));
             return;
         }

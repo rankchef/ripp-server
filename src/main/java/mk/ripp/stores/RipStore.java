@@ -85,6 +85,18 @@ public final class RipStore implements AutoCloseable {
         }
     }
 
+    /** Discovery and signaling only need membership, never the entire hash list. */
+    public synchronized boolean contains(UUID id) {
+        try (var statement = connection.prepareStatement("SELECT 1 FROM rips WHERE id = ?")) {
+            statement.setString(1, id.toString());
+            try (var rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not look up rip " + id, e);
+        }
+    }
+
     public synchronized Optional<RipMetadata> find(UUID id) {
         String sql = "SELECT file_name, file_size, chunk_size, chunk_hashes FROM rips WHERE id = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
